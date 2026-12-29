@@ -39,6 +39,15 @@ function isValidRange(high, low) {
   return h > l;
 }
 
+// Same-day cache is reused, except a leftover QQQ Best Win Rate range
+// (source yahoo-1m from PR #58). That range is recaptured from the 5-minute
+// 9:30 ET bar so QQQ paper is not stuck on the 1-minute high/low after deploy.
+function canReuseCachedOrb(ticker, orb, today) {
+  if (!orb || !orb.set || orb.date !== today) return false;
+  if (ticker === "QQQ" && orb.source === "yahoo-1m") return false;
+  return true;
+}
+
 function fetchOpeningRange(ticker) {
   if (!exitlogic.isTradingDayET()) return Promise.resolve(null);
   if (exitlogic.etMinutesOfDay() < ORB_READY_MIN) {
@@ -91,7 +100,7 @@ async function populateTicker(ticker, force) {
   var s = stateModule.getState();
   var today = etDate();
   var orb = s.orb && s.orb[ticker];
-  if (!force && orb && orb.set && orb.date === today) {
+  if (!force && canReuseCachedOrb(ticker, orb, today)) {
     return { ticker: ticker, set: true, skipped: true };
   }
   var range = await fetchOpeningRange(ticker);
@@ -134,7 +143,7 @@ async function ensureOrbForTicker(ticker) {
   var s = stateModule.getState();
   var today = etDate();
   var orb = s.orb && s.orb[ticker];
-  if (orb && orb.set && orb.high && orb.low && orb.date === today) {
+  if (canReuseCachedOrb(ticker, orb, today) && orb.high && orb.low) {
     return { high: orb.high, low: orb.low, source: orb.source || "cached" };
   }
   var result = await populateTicker(ticker, false);
@@ -152,5 +161,6 @@ module.exports = {
   scheduleORBCapture: scheduleORBCapture,
   ensureOrbForTicker: ensureOrbForTicker,
   isValidRange: isValidRange,
-  barStartMinutesET: barStartMinutesET
+  barStartMinutesET: barStartMinutesET,
+  canReuseCachedOrb: canReuseCachedOrb
 };
