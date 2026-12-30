@@ -14,6 +14,9 @@ var TICKER = "QQQ";
 var BAR_SEC = 5 * 60;
 var POLL_MS = 10000;
 var ORB_READY_MIN = 9 * 60 + 35;
+// Same breakout buffer as PR #58: close must clear high/low by 0.05%.
+// Midpoint stops stay unbuffered.
+var BREAKOUT_BUFFER_PCT = 0.05;
 var STATE_FILE = persist.filePath("qqq-yahoo-signals.json");
 
 var busy = false;
@@ -52,7 +55,8 @@ function resetStateIfNewDay() {
   }
 }
 
-// Pure signal logic — mirrors TV ORB: stop at mid, breakout at range bounds.
+// Pure signal logic — stop at mid (no buffer), breakout only after the 0.05% buffer.
+// Buffer math matches PR #58 zoneOf: close > high*(1+0.05/100), close < low*(1-0.05/100).
 function pickSignalEvent(close, orbHigh, orbLow, paperSide) {
   var c = parseFloat(close);
   var h = parseFloat(orbHigh);
@@ -61,8 +65,8 @@ function pickSignalEvent(close, orbHigh, orbLow, paperSide) {
   var mid = (h + l) / 2;
   if (paperSide === "call" && c < mid) return "stop_long";
   if (paperSide === "put" && c > mid) return "stop_short";
-  if (c > h) return "breakout_long";
-  if (c < l) return "breakout_short";
+  if (c > h * (1 + BREAKOUT_BUFFER_PCT / 100)) return "breakout_long";
+  if (c < l * (1 - BREAKOUT_BUFFER_PCT / 100)) return "breakout_short";
   return null;
 }
 
@@ -177,5 +181,6 @@ module.exports = {
   poll: poll,
   pickSignalEvent: pickSignalEvent,
   getLatestClosedBar: getLatestClosedBar,
-  evaluateBar: evaluateBar
+  evaluateBar: evaluateBar,
+  BREAKOUT_BUFFER_PCT: BREAKOUT_BUFFER_PCT
 };

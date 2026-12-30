@@ -23,16 +23,32 @@ var HIGH = 707.69;
 var LOW = 706.21;
 var MID = (HIGH + LOW) / 2;
 
-test("5-minute close above OR high is a call breakout; a wick is not enough", function() {
-  assert.strictEqual(qqqYahoo.pickSignalEvent(HIGH + 0.01, HIGH, LOW, null), "breakout_long");
+test("5-minute close above OR high is a call breakout only after the 0.05% buffer", function() {
+  var longBuf = HIGH * (1 + qqqYahoo.BREAKOUT_BUFFER_PCT / 100);
+  assert.strictEqual(qqqYahoo.BREAKOUT_BUFFER_PCT, 0.05);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(HIGH + 0.01, HIGH, LOW, null), null);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(longBuf, HIGH, LOW, null), null);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(longBuf + 0.0001, HIGH, LOW, null), "breakout_long");
   assert.strictEqual(qqqYahoo.pickSignalEvent(HIGH, HIGH, LOW, null), null);
   assert.strictEqual(qqqYahoo.pickSignalEvent(HIGH - 0.01, HIGH, LOW, null), null);
 });
 
-test("5-minute close below OR low is a put breakout; a wick is not enough", function() {
-  assert.strictEqual(qqqYahoo.pickSignalEvent(LOW - 0.01, HIGH, LOW, null), "breakout_short");
+test("5-minute close below OR low is a put breakout only after the 0.05% buffer", function() {
+  var shortBuf = LOW * (1 - qqqYahoo.BREAKOUT_BUFFER_PCT / 100);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(LOW - 0.01, HIGH, LOW, null), null);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(shortBuf, HIGH, LOW, null), null);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(shortBuf - 0.0001, HIGH, LOW, null), "breakout_short");
   assert.strictEqual(qqqYahoo.pickSignalEvent(LOW, HIGH, LOW, null), null);
   assert.strictEqual(qqqYahoo.pickSignalEvent(LOW + 0.01, HIGH, LOW, null), null);
+});
+
+test("a close inside the buffer does not block a later close that clears it", function() {
+  var longBuf = HIGH * (1 + qqqYahoo.BREAKOUT_BUFFER_PCT / 100);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(HIGH + 0.01, HIGH, LOW, null), null);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(longBuf + 0.01, HIGH, LOW, null), "breakout_long");
+  var shortBuf = LOW * (1 - qqqYahoo.BREAKOUT_BUFFER_PCT / 100);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(LOW - 0.01, HIGH, LOW, null), null);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(shortBuf - 0.01, HIGH, LOW, null), "breakout_short");
 });
 
 test("in a call, a 5-minute close below the OR midpoint stops the long", function() {
@@ -87,6 +103,10 @@ test("QQQ paper wiring is the original 5-minute ORB path, not Best Win Rate", fu
   assert.ok(signals.indexOf('yahoo.getChart(TICKER, "5m", "1d")') > 0);
   assert.ok(signals.indexOf("handleAlert") > 0);
   assert.ok(signals.indexOf("stop_long") > 0);
+  assert.ok(signals.indexOf("BREAKOUT_BUFFER_PCT = 0.05") > 0);
+  assert.ok(signals.indexOf("h * (1 + BREAKOUT_BUFFER_PCT / 100)") > 0);
+  assert.ok(signals.indexOf("l * (1 - BREAKOUT_BUFFER_PCT / 100)") > 0);
+  assert.ok(signals.indexOf("if (!event) return null;") > 0);
   assert.strictEqual(signals.indexOf("QQQ_BWR"), -1);
   assert.strictEqual(signals.indexOf("qqqBestWinRate"), -1);
   assert.strictEqual(fs.existsSync(path.join(root, "utils/qqqBestWinRate.js")), false);

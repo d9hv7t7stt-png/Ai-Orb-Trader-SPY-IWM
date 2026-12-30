@@ -840,6 +840,10 @@ var qqqYahoo = require("../utils/qqqYahooSignals");
 test("QQQ Yahoo picks breakout long above ORB high", function() {
   assert.strictEqual(qqqYahoo.pickSignalEvent(708.5, 707.69, 706.21, null), "breakout_long");
 });
+test("QQQ Yahoo ignores a close outside the range but inside the 0.05% buffer", function() {
+  assert.strictEqual(qqqYahoo.pickSignalEvent(707.70, 707.69, 706.21, null), null);
+  assert.strictEqual(qqqYahoo.pickSignalEvent(706.20, 707.69, 706.21, null), null);
+});
 test("QQQ Yahoo picks breakout short below ORB low", function() {
   assert.strictEqual(qqqYahoo.pickSignalEvent(705.5, 707.69, 706.21, null), "breakout_short");
 });
