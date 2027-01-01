@@ -322,6 +322,28 @@ function parseDailyCloses(chartJson) {
   }
 }
 
+function finitePositive(value) {
+  var n = parseFloat(value);
+  return isFinite(n) && n > 0 ? n : null;
+}
+
+// Close of the last completed daily bar strictly before index i.
+// Walks backward so a null holiday/gap row does not hide the prior session.
+function previousDailyClose(closes, i) {
+  if (!closes || i == null) return null;
+  for (var j = i - 1; j >= 0; j--) {
+    var c = finitePositive(closes[j]);
+    if (c != null) return c;
+  }
+  return null;
+}
+
+function barHasSessionPrint(q, i) {
+  var high = q.high && finitePositive(q.high[i]);
+  var low = q.low && finitePositive(q.low[i]);
+  return high != null && low != null;
+}
+
 function parseLatestBar(chartJson) {
   try {
     var result = chartJson && chartJson.chart && chartJson.chart.result && chartJson.chart.result[0];
@@ -329,16 +351,26 @@ function parseLatestBar(chartJson) {
     var q = result.indicators && result.indicators.quote && result.indicators.quote[0];
     if (!q || !q.close || !q.close.length) return null;
     var i = q.close.length - 1;
-    while (i >= 0 && (q.close[i] === null || q.close[i] === undefined)) i--;
+    // Skip trailing empty placeholders. Keep an in-progress session whose close
+    // is still null but whose high/low are already printing.
+    while (i >= 0 && finitePositive(q.close[i]) == null && !barHasSessionPrint(q, i)) i--;
     if (i < 0) return null;
+    var close = finitePositive(q.close[i]);
+    var prevClose = previousDailyClose(q.close, i);
+    if (close == null) {
+      var live = result.meta && finitePositive(result.meta.regularMarketPrice);
+      close = live != null ? live : prevClose;
+    }
+    if (close == null) return null;
     return {
       open: q.open && q.open[i] ? parseFloat(q.open[i]) : null,
       high: q.high && q.high[i] ? parseFloat(q.high[i]) : null,
       low: q.low && q.low[i] ? parseFloat(q.low[i]) : null,
-      close: parseFloat(q.close[i]),
-      prevClose: result.meta && result.meta.chartPreviousClose
-        ? parseFloat(result.meta.chartPreviousClose)
-        : (i > 0 && q.close[i - 1] ? parseFloat(q.close[i - 1]) : null)
+      close: close,
+      // meta.chartPreviousClose is the close before the whole requested window
+      // (range=5d → about five sessions ago). Prior close is the previous
+      // non-null daily close in this chart.
+      prevClose: prevClose
     };
   } catch (e) {
     return null;
@@ -365,6 +397,7 @@ module.exports = {
   getChart: getChart,
   getDailyCloses: getDailyCloses,
   getIntradayBar: getIntradayBar,
+  parseLatestBar: parseLatestBar,
   getOptionMark: getOptionMark,
   getCloseOnDate: getCloseOnDate,
   getChainForExpiry: getChainForExpiry,
