@@ -5,7 +5,6 @@
 var yahoo = require("./yahoo");
 var stateModule = require("./state");
 var exitlogic = require("./exitlogic");
-var qqqBwr = require("./qqqBestWinRate");
 
 var discord = null;
 try { discord = require("./discord"); } catch (e) { discord = null; }
@@ -40,20 +39,16 @@ function isValidRange(high, low) {
   return h > l;
 }
 
-// QQQ Best Win Rate: high/low of the 1-minute bars in 9:30–9:35 ET.
-// SPY, IWM, and SPX stay on the 5-minute 9:30 bar.
-function fetchQqqOpeningRange() {
-  if (!exitlogic.isTradingDayET()) return Promise.resolve(null);
-  if (exitlogic.etMinutesOfDay() < qqqBwr.OR_END_MIN) return Promise.resolve(null);
-  return yahoo.getChart("QQQ", "1m", "1d").then(function(parsed) {
-    var range = qqqBwr.openingRange(qqqBwr.parseChartBars(parsed));
-    if (!range) return null;
-    return { high: range.high, low: range.low };
-  });
+// Same-day cache is reused, except a leftover QQQ Best Win Rate range
+// (source yahoo-1m from PR #58). That range is recaptured from the 5-minute
+// 9:30 ET bar so QQQ paper is not stuck on the 1-minute high/low after deploy.
+function canReuseCachedOrb(ticker, orb, today) {
+  if (!orb || !orb.set || orb.date !== today) return false;
+  if (ticker === "QQQ" && orb.source === "yahoo-1m") return false;
+  return true;
 }
 
 function fetchOpeningRange(ticker) {
-  if (ticker === "QQQ") return fetchQqqOpeningRange();
   if (!exitlogic.isTradingDayET()) return Promise.resolve(null);
   if (exitlogic.etMinutesOfDay() < ORB_READY_MIN) {
     return Promise.resolve(null);
@@ -105,7 +100,7 @@ async function populateTicker(ticker, force) {
   var s = stateModule.getState();
   var today = etDate();
   var orb = s.orb && s.orb[ticker];
-  if (!force && orb && orb.set && orb.date === today) {
+  if (!force && canReuseCachedOrb(ticker, orb, today)) {
     return { ticker: ticker, set: true, skipped: true };
   }
   var range = await fetchOpeningRange(ticker);
@@ -148,7 +143,7 @@ async function ensureOrbForTicker(ticker) {
   var s = stateModule.getState();
   var today = etDate();
   var orb = s.orb && s.orb[ticker];
-  if (orb && orb.set && orb.high && orb.low && orb.date === today) {
+  if (canReuseCachedOrb(ticker, orb, today) && orb.high && orb.low) {
     return { high: orb.high, low: orb.low, source: orb.source || "cached" };
   }
   var result = await populateTicker(ticker, false);
@@ -166,5 +161,6 @@ module.exports = {
   scheduleORBCapture: scheduleORBCapture,
   ensureOrbForTicker: ensureOrbForTicker,
   isValidRange: isValidRange,
-  barStartMinutesET: barStartMinutesET
+  barStartMinutesET: barStartMinutesET,
+  canReuseCachedOrb: canReuseCachedOrb
 };
